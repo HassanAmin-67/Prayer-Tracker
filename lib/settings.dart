@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backup.dart';
+import 'name.dart';
 import 'prayer_logic.dart';
 import 'reminders.dart';
 import 'theme.dart';
@@ -11,199 +12,348 @@ Future<void> openSettings(
   BuildContext context,
   SharedPreferences prefs,
   VoidCallback onChanged,
-) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => SettingsSheet(prefs: prefs, onChanged: onChanged),
-  );
-}
+) => Navigator.push(
+  context,
+  MaterialPageRoute<void>(
+    builder: (_) => SettingsPage(prefs: prefs, onChanged: onChanged),
+  ),
+);
 
-class SettingsSheet extends StatefulWidget {
-  const SettingsSheet({
-    super.key,
-    required this.prefs,
-    required this.onChanged,
-  });
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key, required this.prefs, required this.onChanged});
   final SharedPreferences prefs;
   final VoidCallback onChanged;
 
   @override
-  State<SettingsSheet> createState() => _SettingsSheetState();
+  State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsSheetState extends State<SettingsSheet> {
+class _SettingsPageState extends State<SettingsPage> {
   SharedPreferences get p => widget.prefs;
 
-  static const _labels = [
-    'Fajr',
-    'Dhuhr',
-    'Asr',
-    'Maghrib',
-    'Isha',
-    'Jumma (Friday)',
+  // In the order of the day. The number is where the choice is saved.
+  static const _prayers = [
+    (0, 'Fajr', Icons.wb_twilight),
+    (1, 'Dhuhr', Icons.wb_sunny_outlined),
+    (5, 'Jumma', Icons.groups_outlined),
+    (2, 'Asr', Icons.light_mode_outlined),
+    (3, 'Maghrib', Icons.nights_stay_outlined),
+    (4, 'Isha', Icons.bedtime_outlined),
   ];
+
+  static const _modes = [
+    (modeOff, 'Off', 'No reminder'),
+    (modeNotification, 'Notification', 'A simple message'),
+    (modeShort, 'Short azaan', 'The first $shortAzaanSeconds seconds'),
+    (modeAzaan, 'Full azaan', 'Plays all of it'),
+  ];
+
+  String _modeName(int mode) => _modes.firstWhere((m) => m.$1 == mode).$2;
+
+  String _daysName(int days) =>
+      days == 0 ? 'Today only' : 'The last $days days';
 
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    final days = catchUpDays(p);
-
-    Widget heading(String text) => Padding(
-      padding: const EdgeInsets.only(top: 28, bottom: 4),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w700,
-          color: c.text,
-        ),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Settings'),
+        backgroundColor: c.background,
+        foregroundColor: c.text,
+        scrolledUnderElevation: 0,
       ),
-    );
-    Widget note(String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Text(text, style: TextStyle(fontSize: 13, color: c.subtle)),
-    );
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Settings',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              color: c.text,
-            ),
-          ),
-          heading('Reminders'),
-          note(
-            'Notify is a simple notification. $shortAzaanSeconds sec plays the start '
-            'of the azaan, and Full plays all of it.',
-          ),
-          for (final i in const [0, 1, 5, 2, 3, 4]) ...[
-            Text(_labels[i], style: TextStyle(fontSize: 15, color: c.text)),
-            const SizedBox(height: 6),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<int>(
-                showSelectedIcon: false,
-                segments: [
-                  _option(modeOff, 'Off'),
-                  _option(modeNotification, 'Notify'),
-                  _option(modeShort, '$shortAzaanSeconds sec'),
-                  _option(modeAzaan, 'Full'),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _group(c, 'You', [
+                    _row(
+                      c,
+                      Icons.person_outline,
+                      userName(p),
+                      note: 'Your name',
+                      onTap: () async {
+                        if (!await changeName(context, p)) return;
+                        _refresh();
+                        widget.onChanged();
+                      },
+                    ),
+                  ]),
+                  _group(c, 'Reminders', [
+                    for (final (i, name, icon) in _prayers)
+                      _row(
+                        c,
+                        icon,
+                        name,
+                        value: _modeName(reminderMode(p, i)),
+                        strong: reminderMode(p, i) != modeOff,
+                        onTap: () => _chooseReminder(i, name),
+                      ),
+                  ]),
+                  _group(c, 'Sound and widget', [
+                    _row(
+                      c,
+                      Icons.volume_up_outlined,
+                      'Azaan voice',
+                      note: azaanOptions
+                          .firstWhere((o) => o.id == azaanVoice(p))
+                          .name,
+                      onTap: _chooseVoice,
+                    ),
+                    _row(
+                      c,
+                      Icons.widgets_outlined,
+                      'Missed prayers on the widget',
+                      note: _daysName(catchUpDays(p)),
+                      onTap: _chooseDays,
+                    ),
+                  ]),
+                  _group(c, 'Your data', [
+                    _row(
+                      c,
+                      Icons.save_alt,
+                      'Save backup',
+                      note: 'Keeps your prayer history in a file',
+                      onTap: _save,
+                    ),
+                    _row(
+                      c,
+                      Icons.settings_backup_restore,
+                      'Restore',
+                      note: 'Adds saved ticks and never removes any',
+                      onTap: _restore,
+                    ),
+                  ]),
                 ],
-                selected: {reminderMode(p, i)},
-                onSelectionChanged: (s) async {
-                  await saveReminderMode(p, i, s.first);
-                  if (mounted) setState(() {});
-                  scheduleReminders(p);
-                },
               ),
             ),
-            const SizedBox(height: 14),
-          ],
-          heading('Azaan voice'),
-          RadioGroup<String>(
-            groupValue: azaanVoice(p),
-            onChanged: (id) async {
-              if (id == null) return;
-              await saveAzaanVoice(p, id);
-              if (mounted) setState(() {});
-              scheduleReminders(p);
-            },
-            child: Column(
-              children: [
-                for (final o in azaanOptions)
-                  RadioListTile<String>(
-                    value: o.id,
-                    title: Text(o.name),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-              ],
-            ),
           ),
-          note('A test plays after 5 seconds.'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton(
-                onPressed: () => sendTestReminder(p, modeNotification),
-                child: const Text('Test notify'),
-              ),
-              OutlinedButton(
-                onPressed: () => sendTestReminder(p, modeShort),
-                child: Text('Test $shortAzaanSeconds sec'),
-              ),
-              OutlinedButton(
-                onPressed: () => sendTestReminder(p, modeAzaan),
-                child: const Text('Test full'),
-              ),
-            ],
-          ),
-          heading('Missed prayers on the widget'),
-          note(
-            days == 0
-                ? 'The widget only shows today.'
-                : 'When nothing is left to tick today, the widget shows days with '
-                      'missed prayers from the last $days days.',
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final choice in catchUpChoices)
-                ChoiceChip(
-                  label: Text(choice == 0 ? 'Today only' : '$choice days'),
-                  selected: days == choice,
-                  showCheckmark: false,
-                  selectedColor: c.accent,
-                  backgroundColor: c.card,
-                  side: BorderSide(
-                    color: days == choice ? c.accent : c.line,
-                    width: 1.5,
-                  ),
-                  labelStyle: TextStyle(
-                    color: days == choice ? c.onAccent : c.text,
-                  ),
-                  onSelected: (_) async {
-                    await saveCatchUpDays(p, choice);
-                    if (mounted) setState(() {});
-                    widget.onChanged();
-                  },
-                ),
-            ],
-          ),
-          heading('Backup'),
-          note(
-            'Save your prayer history to a file, for example in Google Drive. '
-            'Restoring adds the saved ticks and never removes any.',
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton(
-                onPressed: _save,
-                child: const Text('Save backup'),
-              ),
-              OutlinedButton(onPressed: _restore, child: const Text('Restore')),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  ButtonSegment<int> _option(int value, String label) => ButtonSegment(
-    value: value,
-    label: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  // ---------- building blocks ----------
+  Widget _group(AppColors c, String title, List<Widget> rows) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(6, 18, 6, 8),
+        child: Semantics(
+          header: true,
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: c.subtle,
+            ),
+          ),
+        ),
+      ),
+      Material(
+        color: c.card,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (final (n, row) in rows.indexed) ...[
+              if (n > 0) Divider(height: 1, indent: 56, color: c.line),
+              row,
+            ],
+          ],
+        ),
+      ),
+    ],
   );
+
+  Widget _row(
+    AppColors c,
+    IconData icon,
+    String title, {
+    String? note,
+    String? value,
+    bool strong = false,
+    required VoidCallback onTap,
+  }) => ListTile(
+    onTap: onTap,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+    leading: Icon(icon, color: c.accent),
+    title: Text(title, style: TextStyle(fontSize: 16, color: c.text)),
+    subtitle: note == null
+        ? null
+        : Text(note, style: TextStyle(fontSize: 13, color: c.subtle)),
+    trailing: value == null
+        ? null
+        : ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 150),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: strong ? c.soft : null,
+                border: strong ? null : Border.all(color: c.line),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textScaler: MediaQuery.textScalerOf(context)
+                    .clamp(maxScaleFactor: 1.3),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: strong ? c.text : c.subtle,
+                ),
+              ),
+            ),
+          ),
+  );
+
+  // ---------- choices ----------
+  // Opens from the bottom. Picking a choice saves it and closes.
+  Future<T?> _choose<T>(
+    String title,
+    T current,
+    List<(T, String, String?)> choices, {
+    List<Widget> Function(BuildContext sheet)? extra,
+  }) {
+    final c = AppColors.of(context);
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: c.text,
+                  ),
+                ),
+              ),
+              Material(
+                color: c.card,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (final (value, name, note) in choices)
+                      ListTile(
+                        selected: value == current,
+                        selectedTileColor: c.soft,
+                        title: Text(
+                          name,
+                          style: TextStyle(fontSize: 16, color: c.text),
+                        ),
+                        subtitle: note == null
+                            ? null
+                            : Text(
+                                note,
+                                style: TextStyle(fontSize: 13, color: c.subtle),
+                              ),
+                        trailing: value == current
+                            ? Icon(Icons.check_rounded, color: c.accent)
+                            : null,
+                        onTap: () => Navigator.pop(sheet, value),
+                      ),
+                  ],
+                ),
+              ),
+              ...?extra?.call(sheet),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _chooseReminder(int i, String name) async {
+    final now = reminderMode(p, i);
+    var all = false;
+    final mode = await _choose<int>(
+      '$name reminder',
+      now,
+      _modes,
+      extra: (sheet) => [
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (now != modeOff)
+              OutlinedButton.icon(
+                onPressed: () {
+                  sendTestReminder(p, now);
+                  Navigator.pop(sheet);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('The test arrives in 5 seconds.'),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('Test it'),
+              ),
+            OutlinedButton(
+              onPressed: () {
+                all = true;
+                Navigator.pop(sheet, now);
+              },
+              child: Text('Use "${_modeName(now)}" for all'),
+            ),
+          ],
+        ),
+      ],
+    );
+    if (mode == null) return;
+    for (final (n, _, _) in _prayers) {
+      if (all || n == i) await saveReminderMode(p, n, mode);
+    }
+    _refresh();
+    scheduleReminders(p);
+  }
+
+  Future<void> _chooseVoice() async {
+    final id = await _choose<String>('Azaan voice', azaanVoice(p), [
+      for (final o in azaanOptions) (o.id, o.name, null),
+    ]);
+    if (id == null) return;
+    await saveAzaanVoice(p, id);
+    _refresh();
+    scheduleReminders(p);
+  }
+
+  Future<void> _chooseDays() async {
+    final days = await _choose<int>(
+      'Missed prayers on the widget',
+      catchUpDays(p),
+      [for (final d in catchUpChoices) (d, _daysName(d), null)],
+    );
+    if (days == null) return;
+    await saveCatchUpDays(p, days);
+    _refresh();
+    widget.onChanged();
+  }
 
   // ---------- backup ----------
   Future<void> _message(String title, String text) async {

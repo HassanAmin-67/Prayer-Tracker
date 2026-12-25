@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:adhan_dart/adhan_dart.dart' show Coordinates;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +8,7 @@ import 'package:prayer_tracker/backup.dart';
 import 'package:prayer_tracker/calendar.dart';
 import 'package:prayer_tracker/main.dart';
 import 'package:prayer_tracker/prayer_logic.dart';
+import 'package:prayer_tracker/qibla.dart';
 import 'package:prayer_tracker/reminders.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -119,9 +123,15 @@ void main() {
   });
 
   group('screen', () {
-    Future<void> open(WidgetTester t, Size size, double textScale) async {
+    Future<void> open(
+      WidgetTester t,
+      Size size,
+      double textScale, {
+      String? name = 'Sam',
+    }) async {
       final now = clock();
       SharedPreferences.setMockInitialValues({
+        'user_name': ?name,
         for (int i = 0; i < 20; i++)
           keyOf(DateTime(now.year, now.month, now.day - i)): '10000',
       });
@@ -174,6 +184,42 @@ void main() {
         });
       }
     }
+
+    testWidgets('asks a new user for a name and greets them', (t) async {
+      await open(t, const Size(411, 914), 1, name: null);
+      expect(find.text('Open month calendar'), findsNothing);
+      await t.tap(find.text('Get started'));
+      await settle(t);
+      expect(find.text('Enter your name'), findsOneWidget);
+      await t.enterText(find.byType(TextFormField), '  Aisha ');
+      await t.tap(find.text('Get started'));
+      await settle(t);
+      expect(find.text('Assalam O Alaikum, Aisha'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('welcome screen fits small screens and large text', (t) async {
+      await open(t, const Size(360, 640), 2, name: null);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the name can be changed in settings', (t) async {
+      await open(t, const Size(411, 914), 1);
+      expect(find.text('Assalam O Alaikum, Sam'), findsOneWidget);
+      await t.tap(find.byTooltip('Settings'));
+      await settle(t);
+      await t.tap(find.text('Sam'));
+      await settle(t);
+      await t.enterText(find.byType(TextFormField), 'Bilal');
+      await t.tap(find.text('Save'));
+      await settle(t);
+      expect(find.text('Bilal'), findsOneWidget);
+      await t.pageBack();
+      await settle(t);
+      expect(find.text('Assalam O Alaikum, Bilal'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
 
     testWidgets('ticks the current prayer but not a locked one', (t) async {
       await open(t, const Size(411, 914), 1);
@@ -231,12 +277,130 @@ void main() {
       await open(t, const Size(411, 914), 1);
       await t.tap(find.byTooltip('Settings'));
       await settle(t);
-      await t.ensureVisible(find.text('14 days'));
+      await t.ensureVisible(find.text('Missed prayers on the widget'));
       await t.pump();
-      await t.tap(find.text('14 days'));
-      await t.pump();
+      await t.tap(find.text('Missed prayers on the widget'));
+      await settle(t);
+      await t.tap(find.text('The last 14 days'));
+      await settle(t);
       expect(catchUpDays(await SharedPreferences.getInstance()), 14);
+      expect(find.text('The last 14 days'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a reminder is chosen for one prayer or for all', (t) async {
+      await open(t, const Size(411, 914), 1);
+      final p = await SharedPreferences.getInstance();
+      await t.tap(find.byTooltip('Settings'));
+      await settle(t);
+      await t.tap(find.text('Asr'));
+      await settle(t);
+      await t.tap(find.text('Full azaan'));
+      await settle(t);
+      expect([for (int i = 0; i < 6; i++) reminderMode(p, i)], [1, 1, 2, 1, 1, 1]);
+      await t.tap(find.text('Asr'));
+      await settle(t);
+      await t.tap(find.text('Use "Full azaan" for all'));
+      await settle(t);
+      expect([for (int i = 0; i < 6; i++) reminderMode(p, i)], List.filled(6, 2));
+      await t.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('qibla', () {
+    test('direction and distance match known cities', () {
+      expect(qiblaFrom(lahore), closeTo(260.3, .1));
+      expect(kmToMakkah(lahore), closeTo(3598, 5));
+      expect(qiblaFrom(const Coordinates(51.5074, -0.1278)), closeTo(119, .1));
+      expect(qiblaFrom(const Coordinates(40.7128, -74.006)), closeTo(58.5, .1));
+      expect(qiblaFrom(const Coordinates(-6.2088, 106.8456)), closeTo(295.2, .1));
+    });
+    test('turns the short way round', () {
+      expect(turnTo(260, 215), 45);
+      expect(turnTo(10, 350), 20);
+      expect(turnTo(350, 10), -20);
+      expect(turnTo(260, -100), 0);
+    });
+
+    group('page', () {
+      late StreamController<CompassReading> readings;
+      final oldCompass = compass, oldAllowed = locationAllowed;
+      final oldFind = findPlace;
+      setUp(() {
+        readings = StreamController.broadcast();
+        compass = (_) => readings.stream;
+        locationAllowed = () async => false;
+      });
+      tearDown(() {
+        compass = oldCompass;
+        locationAllowed = oldAllowed;
+        findPlace = oldFind;
+        readings.close();
+      });
+      Future<SharedPreferences> show(WidgetTester t, {double scale = 1}) async {
+        final p = await prefsWith({});
+        t.view.physicalSize = const Size(360, 640);
+        t.view.devicePixelRatio = 1;
+        t.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(t.view.reset);
+        addTearDown(t.platformDispatcher.clearAllTestValues);
+        await t.pumpWidget(MaterialApp(home: QiblaPage(prefs: p)));
+        await t.pump();
+        return p;
+      }
+
+      testWidgets('says which way to turn and when to stop', (t) async {
+        await show(t, scale: 2);
+        expect(find.text('From Lahore'), findsOneWidget);
+        readings.add(const CompassReading(215.3));
+        await t.pump();
+        await t.pump();
+        expect(find.text('Turn right 45°'), findsOneWidget);
+        for (int i = 0; i < 40; i++) {
+          readings.add(const CompassReading(260));
+          await t.pump();
+        }
+        await t.pump();
+        expect(find.text('You are facing the Qibla'), findsOneWidget);
+        readings.add(const CompassReading(260, weak: true));
+        await t.pump();
+        await t.pump();
+        expect(find.text('You are facing the Qibla'), findsNothing);
+        expect(find.textContaining('not sure right now'), findsOneWidget);
+        readings.add(const CompassReading(260, tilt: 70));
+        await t.pump();
+        await t.pump();
+        expect(find.text('Hold the phone flat'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+      testWidgets('uses the location and remembers it', (t) async {
+        findPlace = () async => const Coordinates(51.5074, -0.1278);
+        final p = await show(t);
+        await t.ensureVisible(find.text('Use my location'));
+        await t.tap(find.text('Use my location'));
+        await t.pump();
+        await t.pump();
+        expect(find.text('From your location'), findsOneWidget);
+        expect(find.textContaining('119° from true north'), findsOneWidget);
+        expect(p.getDouble('qibla_lat'), 51.5074);
+      });
+      testWidgets('stays on Lahore when location is refused', (t) async {
+        findPlace = () async => throw PlatformException(code: 'denied');
+        await show(t);
+        await t.ensureVisible(find.text('Use my location'));
+        await t.tap(find.text('Use my location'));
+        await t.pump();
+        await t.pump();
+        expect(find.text('From Lahore'), findsOneWidget);
+        expect(find.textContaining('Location is not allowed'), findsOneWidget);
+      });
+      testWidgets('works without a compass', (t) async {
+        compass = (_) => Stream.error(PlatformException(code: 'no_compass'));
+        await show(t);
+        await t.pump();
+        expect(find.text('This phone has no compass'), findsOneWidget);
+        expect(find.textContaining('260° from true north'), findsOneWidget);
+      });
     });
   });
 }

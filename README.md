@@ -6,14 +6,16 @@ Pick a date on the calendar, tick off **Fajr, Dhuhr (Jumma on Fridays), Asr, Mag
 
 <table>
   <tr>
-    <td align="center"><img src="screenshots/home-screen.png" width="260" alt="Home screen"></td>
-    <td align="center"><img src="screenshots/widget.png" width="260" alt="Home-screen widget"></td>
-    <td align="center"><img src="screenshots/reminder-setting.png" width="260" alt="Reminder settings"></td>
+    <td align="center"><img src="screenshots/home-screen.png" width="200" alt="Home screen"></td>
+    <td align="center"><img src="screenshots/widget.png" width="200" alt="Home-screen widget"></td>
+    <td align="center"><img src="screenshots/qibla.png" width="200" alt="Qibla compass"></td>
+    <td align="center"><img src="screenshots/reminder-setting.png" width="200" alt="Settings"></td>
   </tr>
   <tr>
     <td align="center">Calendar and prayers</td>
     <td align="center">Home-screen widget</td>
-    <td align="center">Reminder settings</td>
+    <td align="center">Qibla compass</td>
+    <td align="center">Settings</td>
   </tr>
 </table>
 
@@ -26,7 +28,8 @@ Pick a date on the calendar, tick off **Fajr, Dhuhr (Jumma on Fridays), Asr, Mag
 - **Prayers stay locked until their time arrives**, so you can't tick tomorrow's prayers or one that hasn't started
 - **Jumma on Fridays**, with its own reminder setting separate from Dhuhr
 - **Sunrise time** shown on the Fajr row, so you know when Fajr ends
-- **Greeting header** with a countdown to the next prayer
+- **Greeting header** with your name and a countdown to the next prayer
+- **Qibla compass**: works from Lahore, or from your own location if you allow it, and warns you when the compass is not reliable
 - **Smooth month swiping** and a month/year picker
 - **Reminders for each prayer**, chosen individually:
   - Off
@@ -91,7 +94,7 @@ For everyday use without a cable, install the release build with `flutter run --
 
 ### Set your location
 
-Prayer times use fixed coordinates for **Lahore, Pakistan**. To use another city, change `_coordinates` in `lib/prayer_logic.dart`:
+Prayer times use fixed coordinates for **Lahore, Pakistan**. The Qibla screen can use your own location, but the prayer times do not. To use another city, change `lahore` in `lib/prayer_logic.dart`:
 
 ```dart
 const Coordinates(31.5497, 74.3436)
@@ -104,10 +107,13 @@ const Coordinates(31.5497, 74.3436)
 | `lib/main.dart` | The main screen: today's prayers and the week |
 | `lib/calendar.dart` | The week strip and the month calendar |
 | `lib/settings.dart` | The settings screen |
+| `lib/name.dart` | The welcome screen and the user's name |
+| `lib/qibla.dart` | The Qibla screen |
 | `lib/theme.dart` | Colours for light and dark mode |
 | `lib/prayer_logic.dart` | Prayer times, the widget's logic, drawing and tap handling |
 | `lib/reminders.dart` | Notifications and azaan options |
 | `lib/backup.dart` | Saving and restoring your history |
+| `android/.../Qibla.kt` | Compass readings and location |
 | `android/.../PrayerWidgetProvider.kt` | The home-screen widget and its taps |
 
 ## Notes

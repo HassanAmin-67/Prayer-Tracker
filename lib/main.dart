@@ -6,13 +6,12 @@ import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'calendar.dart';
+import 'name.dart';
 import 'prayer_logic.dart';
+import 'qibla.dart';
 import 'reminders.dart';
 import 'settings.dart';
 import 'theme.dart';
-
-const userName = 'Hassan';
-const greetingLine = 'Assalam O Alaikum,';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -66,9 +65,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     SharedPreferences.getInstance().then((p) {
       if (mounted) setState(() => prefs = p);
       updateHomeWidget(p);
-      initReminders().then((_) => scheduleReminders(p));
+      // A new user gives a name first, then sees the notification question
+      if (userName(p).isNotEmpty) startReminders(p);
     });
   }
+
+  void startReminders(SharedPreferences p) =>
+      initReminders().then((_) => scheduleReminders(p));
 
   @override
   void dispose() {
@@ -87,7 +90,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     p.reload().then((_) {
       if (mounted) setState(() {});
       updateHomeWidget(p);
-      topUpReminders(p);
+      if (userName(p).isNotEmpty) topUpReminders(p);
     });
   }
 
@@ -164,6 +167,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               constraints: const BoxConstraints(maxWidth: 560),
               child: p == null
                   ? const SizedBox.expand()
+                  : userName(p).isEmpty
+                  ? WelcomePage(
+                      prefs: p,
+                      onDone: () {
+                        setState(() {});
+                        startReminders(p);
+                      },
+                    )
                   : LayoutBuilder(
                       builder: (context, box) {
                         // Rows grow to fill a tall screen. If the text is too
@@ -231,7 +242,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '$greetingLine $userName',
+                  '$greetingLine ${userName(p)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 14, color: c.subtle),
                 ),
                 FittedBox(
@@ -248,6 +261,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ),
               ],
             ),
+          ),
+          IconButton(
+            tooltip: 'Qibla',
+            onPressed: () => openQibla(context, p),
+            icon: Icon(Icons.explore_outlined, color: c.text),
           ),
           IconButton(
             tooltip: 'Settings',

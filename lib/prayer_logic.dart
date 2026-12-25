@@ -30,7 +30,7 @@ String formatTime(DateTime t) {
 }
 
 // Location used for prayer times (Lahore)
-const _coordinates = Coordinates(31.5497, 74.3436);
+const lahore = Coordinates(31.5497, 74.3436);
 
 String keyOf(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -55,7 +55,7 @@ PrayerTimes _prayerTimes(DateTime d) {
   final params = CalculationMethodParameters.karachi();
   params.madhab = Madhab.hanafi;
   return PrayerTimes(
-    coordinates: _coordinates,
+    coordinates: lahore,
     date: DateTime(d.year, d.month, d.day, 12),
     calculationParameters: params,
     precision: true,

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -14,10 +15,14 @@ class MainActivity : FlutterActivity() {
 
     private var pending: MethodChannel.Result? = null
     private var textToSave = ""
+    private val places by lazy { PlaceFinder(this) }
 
     // Backup: lets you choose where to save the file, or which file to open
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        places.register(flutterEngine.dartExecutor.binaryMessenger)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "prayer_tracker/compass")
+            .setStreamHandler(CompassStream(this))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "prayer_tracker/backup")
             .setMethodCallHandler { call, result ->
                 if (pending != null) {
@@ -46,6 +51,15 @@ class MainActivity : FlutterActivity() {
                     result.error("no_files_app", e.message, null)
                 }
             }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (places.onPermissionResult(requestCode)) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     @Deprecated("Deprecated in Java")
