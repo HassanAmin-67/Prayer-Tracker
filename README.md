@@ -37,7 +37,7 @@ Pick a date on the calendar, tick off **Fajr, Dhuhr (Jumma on Fridays), Asr, Mag
 - **Backup**: save your history to a file and restore it
 - **Home-screen widget**
   - Five circles: ticked, time passed but not prayed, or not yet time
-  - Tap a circle to tick that prayer straight from the home screen
+  - Tap a circle to tick that prayer straight from the home screen, tap it again to undo
   - Shows a "catch up" row for missed prayers from the last 7 days (or today only, 3, 14 or 30 days: your choice in Settings)
   - Refreshes itself at every prayer time
 
@@ -106,10 +106,9 @@ const Coordinates(31.5497, 74.3436)
 | `lib/settings.dart` | The settings screen |
 | `lib/theme.dart` | Colours for light and dark mode |
 | `lib/prayer_logic.dart` | Prayer times, the widget's logic, drawing and tap handling |
-| `android/.../PrayerWidgetCard.kt` | Draws the home-screen widget |
 | `lib/reminders.dart` | Notifications and azaan options |
 | `lib/backup.dart` | Saving and restoring your history |
-| `android/.../PrayerWidgetProvider.kt` | The Android side of the widget |
+| `android/.../PrayerWidgetProvider.kt` | The home-screen widget and its taps |
 
 ## Notes
 

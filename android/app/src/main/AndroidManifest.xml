@@ -40,6 +40,11 @@
                 android:resource="@xml/prayer_widget_info" />
         </receiver>
 
+        <!-- a circle on the widget was tapped -->
+        <receiver
+            android:name=".PrayerTapReceiver"
+            android:exported="false" />
+
                 <receiver
             android:name="es.antonborri.home_widget.HomeWidgetBackgroundReceiver"
             android:exported="true">

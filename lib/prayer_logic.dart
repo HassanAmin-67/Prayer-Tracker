@@ -79,8 +79,16 @@ bool isUnlocked(DateTime d, int i) => !clock().isBefore(timesFor(d)[i]);
 enum PrayerState { done, current, missed, locked }
 
 List<PrayerState> statesFor(SharedPreferences prefs, DateTime day) {
-  final now = clock();
   final done = doneFor(prefs, day);
+  final open = openStatesFor(day);
+  return [
+    for (int i = 0; i < 5; i++) done[i] ? PrayerState.done : open[i],
+  ];
+}
+
+// What each prayer looks like while it isn't ticked
+List<PrayerState> openStatesFor(DateTime day) {
+  final now = clock();
   final times = timesFor(day);
   // each prayer's turn ends when the next one starts; Isha's ends at midnight
   final ends = [
@@ -90,9 +98,7 @@ List<PrayerState> statesFor(SharedPreferences prefs, DateTime day) {
   ];
   return [
     for (int i = 0; i < 5; i++)
-      if (done[i])
-        PrayerState.done
-      else if (now.isBefore(times[i]))
+      if (now.isBefore(times[i]))
         PrayerState.locked
       else if (now.isBefore(ends[i]))
         PrayerState.current
@@ -149,39 +155,27 @@ DateTime widgetDay(SharedPreferences prefs, [DateTime? at]) {
   return todayDate;
 }
 
-// Widget taps only tick, they never untick
-Future<void> markDone(SharedPreferences prefs, DateTime day, int i) async {
-  if (!isUnlocked(day, i)) return;
-  final done = doneFor(prefs, day);
-  if (done[i]) return;
-  done[i] = true;
-  await prefs.setString(keyOf(day), done.map((b) => b ? '1' : '0').join());
-}
-
 Future<void> updateHomeWidget(SharedPreferences prefs) async {
   try {
     final now = clock();
     final todayDate = DateTime(now.year, now.month, now.day);
     final day = widgetDay(prefs);
-    final states = statesFor(prefs, day);
+    final open = openStatesFor(day);
     final names = [for (int i = 0; i < 5; i++) prayerName(day, i)];
-    final count = '${doneFor(prefs, day).where((b) => b).length} of 5';
     final isToday = day == todayDate;
     final label = isToday
         ? 'Today'
         : '${weekdays[day.weekday - 1]} ${day.day} ${months[day.month - 1].substring(0, 3)}, catch up';
-    final next = states.indexOf(PrayerState.locked);
-    final detail = isToday && next >= 0
-        ? '${names[next]} at ${formatTime(timesFor(day)[next])}'
-        : count;
+    final next = open.indexOf(PrayerState.locked);
 
     // tells the Android side which day the taps belong to
     await HomeWidget.saveWidgetData<String>('widget_day', keyOf(day));
-    // moments when the widget must be redrawn: each prayer time and midnight
+    // moments when the widget must be redrawn: each prayer time, sunrise and
+    // midnight
     final redrawAt = <int>[];
     for (int d = 0; d < 3; d++) {
       final dd = DateTime(now.year, now.month, now.day + d);
-      for (final t in timesFor(dd)) {
+      for (final t in [...timesFor(dd), sunriseFor(dd)]) {
         redrawAt.add(t.add(const Duration(seconds: 3)).millisecondsSinceEpoch);
       }
       redrawAt.add(
@@ -190,13 +184,18 @@ Future<void> updateHomeWidget(SharedPreferences prefs) async {
     }
     redrawAt.removeWhere((t) => t <= now.millisecondsSinceEpoch);
     await HomeWidget.saveWidgetData<String>('refresh_times', redrawAt.join(','));    
-    // what the widget shows; PrayerWidgetCard.kt draws it
+    // what the widget shows; PrayerWidgetProvider.kt adds the ticks itself
     await HomeWidget.saveWidgetData<String>('widget_label', label);
-    await HomeWidget.saveWidgetData<String>('widget_detail', detail);
+    await HomeWidget.saveWidgetData<String>(
+      'widget_next',
+      isToday && next >= 0
+          ? '${names[next]} at ${formatTime(timesFor(day)[next])}'
+          : '',
+    );
     await HomeWidget.saveWidgetData<String>('widget_names', names.join(','));
     await HomeWidget.saveWidgetData<String>(
-      'widget_states',
-      states.map((s) => s.name).join(','),
+      'widget_open_states',
+      open.map((s) => s.name).join(','),
     );
     await HomeWidget.updateWidget(
       qualifiedAndroidName: 'com.example.prayer_tracker.PrayerWidgetProvider',
@@ -206,32 +205,18 @@ Future<void> updateHomeWidget(SharedPreferences prefs) async {
   }
 }
 
-// Runs in the background when you tap a circle, or when a redraw alarm fires
+// Runs in the background at each prayer time, and a few seconds after you tap
+// a circle. The taps themselves are handled by PrayerTapReceiver.kt.
 @pragma('vm:entry-point')
 Future<void> widgetBackgroundCallback(Uri? uri) async {
-  if (uri == null) return;
+  if (uri == null || uri.host != 'refresh') return;
 
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
 
-  // a prayer time arrived: just redraw the widget
-  if (uri.host == 'refresh') {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.reload();
-    await updateHomeWidget(prefs);
-    // keeps reminders going even if you only ever use the widget
-    await topUpReminders(prefs);
-    return;
-  }
-
-  // a circle was tapped: tick that prayer
-  if (uri.host != 'tick') return;
-  final i = int.tryParse(uri.queryParameters['i'] ?? '');
-  final day = parseKey(uri.queryParameters['d'] ?? '');
-  if (i == null || i < 0 || i > 4 || day == null) return;
-
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
-  await markDone(prefs, day, i);
   await updateHomeWidget(prefs);
+  // keeps reminders going even if you only ever use the widget
+  if (uri.queryParameters['t'] != 'tap') await topUpReminders(prefs);
 }

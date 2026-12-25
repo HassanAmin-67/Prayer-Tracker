@@ -2,4 +2,13 @@
 <resources>
     <!-- same as the app background, so opening the app doesn't flash -->
     <color name="launch_background">#F7F9FB</color>
+
+    <!-- the widget: the same colours as lib/theme.dart -->
+    <color name="widget_card">#FFFFFF</color>
+    <color name="widget_text">#22303D</color>
+    <color name="widget_subtle">#566878</color>
+    <color name="widget_accent">#456C8E</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+    <color name="widget_missed">#AD6722</color>
+    <color name="widget_faint">#BECAD5</color>
 </resources>
