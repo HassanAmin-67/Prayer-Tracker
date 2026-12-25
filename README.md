@@ -19,7 +19,9 @@ Pick a date on the calendar, tick off **Fajr, Dhuhr (Jumma on Fridays), Asr, Mag
 
 ## Features
 
-- **Calendar** with a small progress dot for every prayer you ticked on each day
+- **Today first**: large rows for today's prayers, with the current one highlighted
+- **Week strip and month calendar** with a dot for every prayer: prayed, missed or not yet
+- **Light and dark mode**, following your phone
 - **Prayer times calculated on the phone**, so the app works offline (Karachi method, Hanafi Asr)
 - **Prayers stay locked until their time arrives**, so you can't tick tomorrow's prayers or one that hasn't started
 - **Jumma on Fridays**, with its own reminder setting separate from Dhuhr
@@ -32,10 +34,11 @@ Pick a date on the calendar, tick off **Fajr, Dhuhr (Jumma on Fridays), Asr, Mag
   - Short azaan (the first few seconds)
   - Full azaan
 - **Choice of azaan voice**, with test buttons
+- **Backup**: save your history to a file and restore it
 - **Home-screen widget**
   - Five circles: ticked, time passed but not prayed, or not yet time
   - Tap a circle to tick that prayer straight from the home screen
-  - Shows a "catch up" row for missed prayers from the last 7 days
+  - Shows a "catch up" row for missed prayers from the last 7 days (or today only, 3, 14 or 30 days: your choice in Settings)
   - Refreshes itself at every prayer time
 
 ## Built with
@@ -88,10 +91,7 @@ For everyday use without a cable, install the release build with `flutter run --
 
 ### Set your location
 
-Prayer times use fixed coordinates for **Lahore, Pakistan**. To use another city, change the coordinates in two places:
-
-- `coordinates` in `lib/main.dart`
-- `_coordinates` in `lib/prayer_logic.dart`
+Prayer times use fixed coordinates for **Lahore, Pakistan**. To use another city, change `_coordinates` in `lib/prayer_logic.dart`:
 
 ```dart
 const Coordinates(31.5497, 74.3436)
@@ -101,14 +101,18 @@ const Coordinates(31.5497, 74.3436)
 
 | File | What it does |
 | --- | --- |
-| `lib/main.dart` | The screens: calendar, prayer list, settings and header |
+| `lib/main.dart` | The main screen: today's prayers and the week |
+| `lib/calendar.dart` | The week strip and the month calendar |
+| `lib/settings.dart` | The settings screen |
+| `lib/theme.dart` | Colours for light and dark mode |
 | `lib/prayer_logic.dart` | Prayer times, the widget's logic, drawing and tap handling |
-| `lib/widget_card.dart` | The design of the home-screen widget |
+| `android/.../PrayerWidgetCard.kt` | Draws the home-screen widget |
 | `lib/reminders.dart` | Notifications and azaan options |
+| `lib/backup.dart` | Saving and restoring your history |
 | `android/.../PrayerWidgetProvider.kt` | The Android side of the widget |
 
 ## Notes
 
-- Reminders are scheduled **30 days ahead** each time you open the app, so open it now and then.
+- Reminders are scheduled **30 days ahead** each time you open the app. The widget also keeps them going, and a message warns you before they run out.
 - Don't use **Force stop** on the app in Android settings. It cancels the scheduled reminders and widget refreshes until the app is opened again.
 - Calculated prayer times can differ by a few minutes from your local mosque timetable.

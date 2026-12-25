@@ -23,7 +23,7 @@ const modeAzaan = 2; // full azaan
 const modeShort = 3; // only the first few seconds
 
 // How long the short azaan plays before it is cut off
-const shortAzaanSeconds = 6;
+const shortAzaanSeconds = 8;
 
 const _names = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
 final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
@@ -126,40 +126,98 @@ Future<void> _schedule(
 }
 
 // ---------- scheduling ----------
+const _daysAhead = 30;
+const _nudgeId = 8000; // "open the app" message, shown if reminders run low
+const _firstTestId = 9000;
+
+// Each prayer of each date has its own number, so a reminder can be added or
+// removed without touching the others (or an azaan that is playing).
+int reminderId(DateTime day, int i) =>
+    DateTime.utc(day.year, day.month, day.day)
+            .difference(DateTime.utc(2020))
+            .inDays *
+        10 +
+    i;
+
+class Reminder {
+  const Reminder(this.id, this.name, this.time, this.mode);
+  final int id;
+  final String name;
+  final DateTime time;
+  final int mode;
+}
+
+List<Reminder> plannedReminders(SharedPreferences prefs, DateTime now) {
+  final planned = <Reminder>[];
+  for (int d = 0; d < _daysAhead; d++) {
+    final day = DateTime(now.year, now.month, now.day + d);
+    final times = timesFor(day);
+    for (int i = 0; i < 5; i++) {
+      final isJumma = i == 1 && day.weekday == DateTime.friday;
+      final mode = reminderMode(prefs, isJumma ? 5 : i);
+      if (mode == modeOff || !times[i].isAfter(now)) continue;
+      planned.add(
+        Reminder(reminderId(day, i), isJumma ? 'Jumma' : _names[i], times[i], mode),
+      );
+    }
+  }
+  return planned;
+}
+
 // Runs one at a time, so quick taps in settings can't overlap
 Future<void> _queue = Future.value();
 
+// Sets every reminder again: when the app starts or a choice changes
 Future<void> scheduleReminders(SharedPreferences prefs) {
-  _queue = _queue.then((_) => _doSchedule(prefs));
+  _queue = _queue.then((_) => _doSchedule(prefs, all: true));
   return _queue;
 }
 
-Future<void> _doSchedule(SharedPreferences prefs) async {
+// Only adds the reminders that are missing at the end of the 30 days
+Future<void> topUpReminders(SharedPreferences prefs) {
+  _queue = _queue.then((_) => _doSchedule(prefs, all: false));
+  return _queue;
+}
+
+Future<void> _doSchedule(SharedPreferences prefs, {required bool all}) async {
   try {
-    await _plugin.cancelAll();
-    final voice = azaanVoice(prefs);
     final now = DateTime.now();
+    final planned = plannedReminders(prefs, now);
+    final wanted = {for (final r in planned) r.id};
+    final waiting = {
+      for (final p in await _plugin.pendingNotificationRequests()) p.id,
+    };
 
-    for (int d = 0; d < 30; d++) {
-      final day = DateTime(now.year, now.month, now.day + d);
-      final times = timesFor(day);
-      final isFriday = day.weekday == DateTime.friday;
+    // Remove reminders that are no longer wanted. This only touches ones that
+    // are still waiting, so an azaan that is playing now is not cut off.
+    for (final id in waiting) {
+      final isTest = id >= _firstTestId && id < _firstTestId + 10;
+      if (isTest || id == _nudgeId || wanted.contains(id)) continue;
+      await _plugin.cancel(id);
+    }
 
-      for (int i = 0; i < 5; i++) {
-        final isJumma = i == 1 && isFriday;
-        final mode = reminderMode(prefs, isJumma ? 5 : i);
-        if (mode == modeOff) continue;
-        if (!times[i].isAfter(now)) continue;
+    final voice = azaanVoice(prefs);
+    for (final r in planned) {
+      if (!all && waiting.contains(r.id)) continue;
+      await _schedule(
+        r.id,
+        r.name,
+        "It's time for ${r.name}",
+        r.time,
+        _details(r.mode, voice),
+      );
+    }
 
-        final name = isJumma ? 'Jumma' : _names[i];
-        await _schedule(
-          d * 10 + i,
-          name,
-          "It's time for $name",
-          times[i],
-          _details(mode, voice),
-        );
-      }
+    if (planned.isEmpty) {
+      await _plugin.cancel(_nudgeId);
+    } else {
+      await _schedule(
+        _nudgeId,
+        'Open Prayers to keep your reminders',
+        'They stop in 2 days unless you open the app.',
+        DateTime(now.year, now.month, now.day + _daysAhead - 2, 12),
+        _details(modeNotification, voice),
+      );
     }
   } catch (e) {
     debugPrint('Scheduling reminders failed: $e');
@@ -172,7 +230,7 @@ Future<void> sendTestReminder(SharedPreferences prefs, int mode) async {
       ? 'Reminder test'
       : (mode == modeShort ? 'Short azaan test' : 'Full azaan test');
   await _schedule(
-    9000 + mode,
+    _firstTestId + mode,
     title,
     'This is how it will sound.',
     DateTime.now().add(const Duration(seconds: 5)),

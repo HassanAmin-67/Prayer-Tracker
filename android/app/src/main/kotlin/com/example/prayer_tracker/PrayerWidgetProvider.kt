@@ -4,11 +4,17 @@ import android.app.AlarmManager
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetBackgroundIntent
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
+import es.antonborri.home_widget.HomeWidgetPlugin
 import es.antonborri.home_widget.HomeWidgetProvider
 
 class PrayerWidgetProvider : HomeWidgetProvider() {
@@ -39,14 +45,7 @@ class PrayerWidgetProvider : HomeWidgetProvider() {
                     )
                 )
 
-                // The picture Flutter drew
-                val imagePath = widgetData.getString("prayer_widget_image", null)
-                if (imagePath != null) {
-                    val bitmap = BitmapFactory.decodeFile(imagePath)
-                    if (bitmap != null) {
-                        setImageViewBitmap(R.id.widget_image, bitmap)
-                    }
-                }
+                showPicture(context, widgetData, appWidgetManager.getAppWidgetOptions(widgetId))
 
                 // Each circle ticks that prayer for the day the picture shows
                 for (i in 0..4) {
@@ -58,6 +57,60 @@ class PrayerWidgetProvider : HomeWidgetProvider() {
                 }
             }
             appWidgetManager.updateAppWidget(widgetId, views)
+        }
+    }
+
+    // You resized the widget: draw it again in its new size
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        onUpdate(
+            context,
+            appWidgetManager,
+            intArrayOf(appWidgetId),
+            HomeWidgetPlugin.getData(context)
+        )
+    }
+
+    private fun RemoteViews.showPicture(
+        context: Context,
+        data: SharedPreferences,
+        options: Bundle
+    ) {
+        val light: Bitmap
+        val dark: Bitmap
+        val card = PrayerWidgetCard.from(data)
+        if (card != null) {
+            val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+            light = card.draw(context, width, height, WidgetColors.light)
+            dark = card.draw(context, width, height, WidgetColors.dark)
+        } else {
+            // Just updated from version 1.0: keep its picture until the app is opened
+            val old = data.getString("prayer_widget_image", null)
+                ?.let { BitmapFactory.decodeFile(it) } ?: return
+            light = old
+            dark = old
+        }
+
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Android switches the picture itself with light/dark mode
+            setIcon(
+                R.id.widget_image,
+                "setImageIcon",
+                Icon.createWithBitmap(light),
+                Icon.createWithBitmap(dark)
+            )
+        } else {
+            val mode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            setImageViewBitmap(
+                R.id.widget_image,
+                if (mode == Configuration.UI_MODE_NIGHT_YES) dark else light
+            )
         }
     }
 
